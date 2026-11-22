@@ -6,7 +6,26 @@ sudo systemctl stop gdm
 要重回图形界面则再：
 sudo systemctl start gdm
 ----- 这里的gdm可能要改为gdm3
-装显卡驱动的时候要进入纯命令行模式来装
+装显卡驱动的时候要进入纯命令行模式来装:
+sudo apt install nvidia-driver-580-open
+装好驱动后通过命令nvidia-smi查看驱动信息时，在右上角显示了一个CUDA版本，意思是该驱动支持的最新的CUDA版本。
+然后装CUDA：
+wget https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2404/x86_64/cuda-keyring_1.1-1_all.deb
+sudo dpkg -i cuda-keyring_1.1-1_all.deb
+sudo apt-get update
+sudo apt-get install cuda-toolkit-13-0
+安装完成后，需要将 CUDA 的二进制文件和库路径添加到系统环境变量中，以便终端能识别 nvcc 等命令.
+打开 ~/.bashrc 或 ~/.zshrc（取决于你使用的 Shell）：
+nano ~/.bashrc
+添加以下内容到文件末尾‌：
+export PATH=/usr/local/cuda/bin${PATH:+:${PATH}}
+export LD_LIBRARY_PATH=/usr/local/cuda/lib64${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}
+注意：/usr/local/cuda 通常是一个指向当前最新版本 CUDA 的软链接。如果你安装了多个版本并希望指定特定版本，可以将路径改为 /usr/local/cuda-13.5/bin 等具体目录.
+使配置生效‌：
+source ~/.bashrc
+验证安装:
+nvcc --version
+应输出类似 Cuda compilation tools, release 13.5, V13.5.xxx 的信息。
 
 
 UEFI+GPT配置正确，但依然黑屏（大概率是显卡驱动问题）‌
