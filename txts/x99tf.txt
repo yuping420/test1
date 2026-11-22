@@ -26,7 +26,8 @@ source ~/.bashrc
 验证安装:
 nvcc --version
 应输出类似 Cuda compilation tools, release 13.5, V13.5.xxx 的信息。
-
+多版本共存‌：如果系统中安装了多个 CUDA 版本，可以通过切换 /usr/local/cuda 软链接的指向来快速切换默认版本： 
+sudo ln -sf /usr/local/cuda-12.6 /usr/local/cuda
 
 UEFI+GPT配置正确，但依然黑屏（大概率是显卡驱动问题）‌
 按下面步骤操作：
