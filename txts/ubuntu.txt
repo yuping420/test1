@@ -1,0 +1,176 @@
+查询用户的uid，gid
+id
+输出：uid=1000(user) gid=1000(user) groups=1000(user),27(sudo),998(docker)
+     含义：当前用户自己的uid，gid（主组），groups（所属的其余组）
+id username
+输出内容同上类似
+含义：指定的用户（username）的uid，gid groups
+如果只想要数字的uid，则：
+id -u
+id -u username
+如果只想要数字的主组id，则：
+id -g
+id -g username
+如果只想要主组名称，则：
+id -ng
+id -ng username
+如果只想要用户的所有的所属组id，则：
+id -G
+id -G username
+如果只想要用户的所有的所属组名称，则：
+id -nG
+id -nG username
+
+------------------------------------文件归属-------------------------------
+在 Linux 和 Unix 系统的底层设计中，一个文件在同一时刻只能有一个属主（Owner）和一个属组（Group）。
+当一个用户创建一个新文件时，系统默认会将该文件的属组设置为该用户的主组（Primary Group）。
+Linux 通过用户组（Group）机制完美解决了多人协作的问题：
+创建一个组，例如 project_team，将需要协作的用户（user1, user2, user3）都加入这个组，将文件的属组修改为 project_team，设置文件的组权限为读写（chmod g+rw），这样就使得所有属于该组的成员都拥有了相同的访问权限。
+如果你需要更精细的控制（例如：user1 有读写权限，user2 只有读权限，而 user3 没有任何权限），传统的属主/属组机制就不够用了。这时可以使用 ACL（Access Control List）。
+ACL 并没有打破底层“一个文件一个属主一个属组”的规则，而是通过扩展属性实现了更灵活的权限控制。
+你为文件设置了 ACL 后，ls -l 的输出会发生变化：
+# 设置 ACL 前
+-rw-r--r-- 1 user1 group1 0 ... file.txt
+
+# 设置 ACL 后 (例如给 user2 读权限)，末尾的 + 号就表示该文件存在 ACL 扩展属性，内核就会按ACL规则来检查权限
+-rw-rw-r--+ 1 user1 group1 0 ... file.txt
+
+>>> chown: change owner, 改变文件的属主/属组
+sudo chown [选项] 新所有者[:新所属组] 文件名
+由于修改文件属主涉及系统安全，通常需要超级用户权限，因此建议在命令前加上 sudo。普通用户也可以执行该命令，不过他不能改变文件的属主，只能将改变文件的属组为用户所属的、不是文件当前属组的其余组。
+命令中的”新所有者“、”新所属组“可以没有任何关系。也就是说”新所有者“不必属于后面的”新所属组“。
+命令中的”新所有者“、”新所属组“可以是用户名、组名，也可以直接用用户id和组id。
+对于内核，如果提供的是名称（用户名/组名），它会根据名称去找id，然后将id保存到文件的属性中。所以如果用名称，不管是root还是普通用户，该名称都必须是一个本机合法的用户名/组名。
+对于root，如果用用户id/组id，这个id可以是任意一个合法的数字，即使不是一个本机的合法uid/gid也可以。此时内核不会做检查，直接保存。
+对于普通用户，如果用用户id，就只能是自己的uid，而不能是别的值，如果是组id，则必须是该用户所属组的id。
+可以只改变文件所属用户或所属组：
+仅修改所属用户（保持组不变）：
+sudo chown user1 /data/myproject
+仅修改所属组（保持用户不变）：（等同于使用 chgrp 命令）
+sudo chown :group1 /data/myproject
+同时修改所属用户和所属组：
+sudo chown user1:group1 /data/myproject
+修改所属用户，同时将属组修改为用户的默认登录组：
+sudo chown user1: /data/myproject
+-->选项-R（Recursive，递归）：递归修改。当chown用于目录时，我们通常不仅需要修改目录本身的权限，还需要修改该目录下所有子文件和子目录的权限，此时将必须加上—R选项：
+sudo chown -R user1:group1 /data/myproject
+-->选项-v（Verbose）：显示详细信息
+sudo chown -Rv user1:group1 /data/myproject
+-->进阶技巧：参考其他文件的权限
+# 将 /data/myproject 的属主和属组修改得与 /etc/hosts 文件一模一样
+sudo chown --reference=/etc/hosts /data/myproject
+
+>>>NFS共享目录引入的问题
+-->查看nfs目录使用的nfs版本：
+服务端（装了nfs-kernel-server，导出共享目录的机器），查看启用的所有nfs版本：
+cat /proc/fs/nfsd/versions
+输出：-2 +3 +4 +4.1 +4.2
++ 表示该版本已启用，- 表示已禁用。上述示例表示服务端禁用了 NFSv2，启用了 NFSv3 以及 NFSv4 系列（包含 4.1 和 4.2）
+实际与客户端协商后用的是哪个版本，需要到客户端看：
+nfsstat -m
+在输出中包含实际用的版本字段，如：vers=4.2 就表示对应的nfs共享目录使用的是nfs v4.2版本
+或：cat /proc/mounts | grep nfs
+这里的输出中，也有vers值，也可以看到最终协商后的nfs使用的哪个版本。
+
+-->假设在 NFS 服务端和客户端都有用户 alice，服务端alice的uid为1000，客户端的alice的uid为1111，那么服务端alice能操作的文件，客户端的alice会没有权限操作。
+解决方案：
+方案一：统一 UID/GID（最通用、最彻底）
+这是最标准的做法。确保所有访问 NFS 的机器上，同一用户的 UID 和 GID 完全一致。
+使用 LDAP 或 NIS 等目录服务来统一管理用户和组，确保所有机器从同一源头获取 UID/GID，从根本上杜绝不一致问题。 
+或：用户手动配成一致。
+方案二：通过 idmapd 服务，支持基于用户名的映射
+1，确保服务端和客户端都安装了 nfs-utils；
+2，编辑 /etc/idmapd.conf，确保 Domain 配置一致（例如都设为 example.com）；
+3，重启 rpcidmapd 服务；
+效果：即使客户端和服务端的 UID 不同，只要用户名相同，NFSv4 就能正确识别并授权。
+
+
+-------------------------------------------------------------------------
+Ubuntu 22 Live Server 跑大模型的综合性能比 Ubuntu 22 Desktop 高出 10%-30%。
+如果已经使用 Ubuntu 22 Desktop，想追求极致性能（差距缩小到 5% 以内，接近 Server 版的表现）：
+方案 A：永久禁用图形界面
+sudo systemctl set-default multi-user.target
+永久且彻底‌地禁用图形界面启动，能最大程度释放系统资源（内存、CPU），重启后都会直接进入命令行界面。
+恢复图形界面：
+sudo systemctl set-default graphical.target
+
+方案 B：临时关闭图形界面（用于调试或临时切换）
+sudo systemctl isolate multi-user.target
+比单独 stop 服务（sudo systemctl stop gdm 或 sudo systemctl stop gdm3）更干净。
+这种方式重启后会恢复图形界面。
+临时切换后要不重启再回到图形界面，执行命令：
+sudo systemctl isolate graphical.target
+
+-------------------------------------------------------------------------
+在github上下载llama.cpp的release时，一行有两个包，一个是llama.cpp本身，还有一个cuda libraries。
+两个都下载后，将cuda libraries解开后的so文件拷到llama.cpp的解压目录下即可。
+
+
+--------------- nfs安装与配置 ---------------------------------------------
+分为服务端（提供共享磁盘的机器）和客户端（挂载共享的机器）两部分
+一、 服务端配置
+1. 安装 NFS 服务
+sudo apt update
+sudo apt install nfs-kernel-server -y
+注：安装 nfs-kernel-server 时，系统会自动安装 nfs-common 等依赖包
+2. 准备共享目录并设置权限
+假设你要共享的磁盘挂载点或目录是 /data/share。为了让客户端能正常读写，需要设置合适的权限：
+# 创建目录（如果不存在）
+sudo mkdir -p /data/share
+
+# 设置目录所有者为 nobody:nogroup（NFS 默认映射用户）
+sudo chown -R nobody:nogroup /data/share
+
+# 赋予读写执行权限
+sudo chmod -R 755 /data/share
+3. 配置 NFS 导出规则
+sudo nano /etc/exports
+在文件末尾添加：
+/data/share 192.168.1.0/24(rw,sync,no_subtree_check,no_root_squash)
+/data/share： 你要共享的目录
+192.168.1.0/24： 允许的客户端 IP 或网段。这里表示允许 192.168.1.0/24 网段内的所有机器访问。 为 * 则表示允许所有机器。
+rw：允许读写权限。一共两种：rw，ro（read only）。
+sync：资料同步写入到内存与硬盘中，保证数据一致性。
+no_subtree_check：禁用子树检查，提升性能并避免重命名文件时出现问题
+no_root_squash：允许客户端的 root 用户以 root 权限访问该目录（如果不加此参数，客户端 root 会被映射为 nobody）
+4. 重启服务并生效配置
+# sudo exportfs -arv
+sudo systemctl restart nfs-kernel-server
+sudo systemctl enable nfs-kernel-server  # 设置开机自启
+注：当你修改了 NFS 的主配置文件 /etc/exports（例如新增了共享目录、修改了允许访问的 IP 或权限）后，这些更改默认是不会自动生效的。
+   但对于 NFS 服务而言，执行 systemctl restart 来重启服务会带来一个严重的问题：如果此时有客户端正在读写该共享目录，重启服务会导致客户端连接中断、进程卡死，甚至引发数据不一致。
+   此时应使用 sudo exportfs -arv 在后台平滑地刷新配置，
+   sudo exportfs -arv 是 NFS 服务中最常用的命令之一。它的核心作用是：在不重启 NFS 服务的情况下，强制系统重新读取配置文件，并立即使新的共享配置生效，完全不影响当前已经连接的客户端。
+   -a (All)：表示全部。它告诉系统对配置文件（/etc/exports）中定义的所有共享目录执行操作。
+   -r (Re-export)：表示重新导出。它会强制系统重新读取 /etc/exports 文件，并同步更新内核的 NFS 导出表（/var/lib/nfs/etab）。如果配置文件中删除了某个目录，该参数也会将其从共享列表中移除。
+   -v (Verbose)：表示显示详细信息。执行命令时，终端会打印出当前正在被导出（共享）的所有目录及其权限参数，方便你检查配置是否正确加载。
+>>>
+NFS 服务的主端口是 2049
+防火墙放行： 
+sudo ufw allow 2049/tcp
+sudo ufw allow 2049/udp
+也可以改端口，不过没啥必要。哪怕是局域网内多台服务器互相之间共享目录，也不需要改端口，他们各自的nfs-kernel-server的ip是不同的，端口都是2049也没问题。
+   
+二、 客户端配置
+1. 安装 NFS 客户端工具
+sudo apt update
+sudo apt install nfs-common -y
+2. 创建本地挂载点
+sudo mkdir -p /mnt/nfs_share
+3. 挂载 NFS 共享目录
+sudo mount -t nfs 192.168.1.100:/data/share /mnt/nfs_share
+4. 设置开机自动挂载
+为了避免重启后挂载失效，需要将其写入 /etc/fstab 文件
+sudo nano /etc/fstab
+在文件末尾添加以下行：
+192.168.1.100:/data/share /mnt/nfs_share nfs defaults,_netdev 0 0
+注：_netdev 参数非常重要，它告诉系统在网络接口准备好之后再尝试挂载，防止开机时因网络未就绪导致挂载失败卡死
+添加完成后，可以运行 sudo umount /mnt/nfs_share 卸载，然后运行 sudo mount -a再挂载。 
+>>>/etc/fstab的一个健壮的生产环境配置示例：
+192.168.1.100:/data/share /mnt/nfs_share nfs rw,hard,intr,timeo=600,retrans=2,rsize=1048576,wsize=1048576,noatime,_netdev 0 0
+_netdev：等待网络就绪
+hard：保证数据一致性，不丢失写入。强烈建议使用 hard 挂载。为了防止服务器宕机导致进程彻底卡死无法处理，通常会将 hard 与 intr 参数结合使用。
+intr：允许通过信号（如 Ctrl+C）中断挂起的 NFS 操作，防止进程彻底卡死
+timeo=600,retrans=2：容忍 60 秒的网络延迟，重试 2 次，增强对网络抖动的耐受性
+rsize/wsize=1048576：客户端每次从 NFS 服务器读取数据的最大字节数（read缓冲区大小）/客户端每次向 NFS 服务器写入数据的最大字节数（write缓冲区大小），1048576是nfs协议支持的最大值。通过增大传输块，能最大化利用带宽。
+noatime：关闭访问时间更新，降低延迟和 I/O 负载
